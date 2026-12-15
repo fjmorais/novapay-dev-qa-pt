@@ -51,3 +51,14 @@ def test_fee_is_whole_cents():
 def test_espresso_is_300_cents():
     _, payment, _ = buy("espresso")
     assert payment["amount_cents"] == 300
+
+
+def test_bean_and_bloom_cart_is_1059_cents():
+    """Bean & Bloom one-cent bug. Exact cents for 3 carts:
+    latte+muffin+cookie = 1059, latte alone = 485, latte+muffin+espresso = 1140."""
+    _, payment, _ = buy("oat-latte", "blueberry-muffin", "choc-cookie")
+    assert payment["amount_cents"] == 1059
+    _, payment, _ = buy("oat-latte")
+    assert payment["amount_cents"] == 485
+    _, payment, _ = buy("oat-latte", "blueberry-muffin", "espresso")
+    assert payment["amount_cents"] == 1140
