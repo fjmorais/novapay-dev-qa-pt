@@ -12,6 +12,7 @@ import os
 import random
 import secrets
 import time
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import datetime, timedelta, timezone
 
 import store as store_mod
@@ -60,11 +61,29 @@ def cents_to_display(cents):
     return f"{sign}${cents // 100:,}.{cents % 100:02d}"
 
 
+def price_to_cents(text):
+    """Turns a price written as text ("4.85") into whole cents (485).
+
+    Reads the text with Decimal, never a float, so no cent is lost.
+    More than 2 decimals are rounded explicitly with ROUND_HALF_UP
+    (half a cent goes up): "4.855" -> 486, "4.854" -> 485.
+    Raises ValueError for text that is not a number or is not finite
+    ("abc", "NaN", "Infinity").
+    """
+    try:
+        d = Decimal(str(text).strip())
+    except InvalidOperation:
+        raise ValueError(f"Not a price: {text!r}")
+    if not d.is_finite():
+        raise ValueError(f"Not a price: {text!r}")
+    return int((d * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def cart_total(cart):
-    """Adds up the cart. Returns the total in dollars."""
-    total = 0.0
+    """Adds up the cart. Returns the total in whole cents (1059 = $10.59)."""
+    total = 0
     for line in cart:
-        total += float(line["price"]) * line["qty"]
+        total += price_to_cents(line["price"]) * line["qty"]
     return total
 
 
@@ -136,8 +155,7 @@ class NovaPay:
             raise ApiError(402, "card_declined",
                            "Card declined. Use the test card 4242 4242 4242 4242 (no real money moves).")
 
-        price = cart_total(cart)
-        amount_cents = int(price * 100)
+        amount_cents = cart_total(cart)
         fee = fee_cents(amount_cents)
         now = _now()
         pid = _new_id("pay")
@@ -148,11 +166,11 @@ class NovaPay:
             "net_cents": amount_cents - fee, "currency": "usd", "status": "succeeded",
             "refunded_cents": 0, "card_last4": card[-4:], "source": source,
             "receipt_id": rid, "receipt_url": self.store.receipt_url(rid),
-            "amount_display": f"${price:.2f}",
+            "amount_display": cents_to_display(amount_cents),
         }
         receipt = {
             "id": rid, "payment_id": pid, "merchant": MERCHANT["name"], "created_at": payment["created_at"],
-            "items": cart, "amount_display": f"${price:.2f}", "card_last4": card[-4:],
+            "items": cart, "amount_display": cents_to_display(amount_cents), "card_last4": card[-4:],
             "receipt_url": payment["receipt_url"],
         }
         self.store.put("payments", payment)
